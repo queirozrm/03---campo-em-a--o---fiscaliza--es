@@ -1,0 +1,1482 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@sgratzl/chartjs-chart-boxplot@4.4.0/build/index.umd.min.js"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        :root { 
+            --export-title: #76440e; 
+            --export-text: #3c3021; 
+            --export-btn: #b76b19; 
+            --export-chart: warm; 
+            --export-widget-bg: #ffffffff;
+            --export-dash-bg: #faf4e9;
+            --export-grid-color: rgba(0,0,0,0.05);
+            --export-widget-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            --export-widget-filter: none;
+            --export-widget-border: 1px solid #e2e8f0;
+            --export-widget-radius: 8px;
+        }
+        * { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+        
+        body, html { width: 100vw; height: 100vh; overflow: hidden; background-color: var(--export-dash-bg); display: flex; align-items: center; justify-content: center; }
+        #dashboard-wrapper { width: 90%; height: 100vh; background-color: var(--export-dash-bg); box-shadow: 0 10px 40px rgba(0,0,0,0.15); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        #topbar { height: 70px; background: var(--export-dash-bg); display: flex; align-items: center; padding: 0 20px; gap: 20px; z-index: 1000; box-shadow: 0 4px 6px rgba(0,0,0,0.02); }
+        #logo-container { height: 50px; min-width: 80px; display: flex; align-items: center; }
+        #logo-container img { max-height: 100%; max-width: 100%; object-fit: contain; }
+        
+        #publish-title { flex-grow: 1; font-size: 18px; font-weight: 900; color: var(--export-title); text-transform: uppercase;}
+        
+        .link-btn { border: 2px solid var(--export-btn); color: var(--export-text); background-color: var(--export-btn); padding: 8px 15px; border-radius: 6px; font-size: 11px; font-weight: bold; text-decoration: none; transition: 0.2s; white-space: nowrap; }
+        .link-btn:hover { background: var(--export-btn); color: #fff; }
+
+        #content-area { flex-grow: 1; position: relative; padding: 15px; background-color: var(--export-dash-bg) !important;}
+        body.webgis-grid-active #content-area {
+            background-image: linear-gradient(var(--export-grid-color) 1px, transparent 1px), linear-gradient(90deg, var(--export-grid-color) 1px, transparent 1px) !important;
+            background-size: 20px 20px !important;
+        }
+
+        #stats-area { position: absolute; top: 15px; bottom: 15px; left: 10px; right: 10px; pointer-events: none; z-index: 10; }
+        
+        #map-container { 
+            position: absolute; 
+            top: 15px; 
+            bottom: 15px;
+            right: 10px;
+            left: 10px;
+            border-radius: var(--export-widget-radius); 
+            border: var(--export-widget-border); 
+            box-shadow: var(--export-widget-shadow); 
+            backdrop-filter: var(--export-widget-filter); 
+            -webkit-backdrop-filter: var(--export-widget-filter); 
+            z-index: 1; 
+            overflow: hidden; 
+            transition: left 0.3s ease, right 0.3s ease;
+        }
+        
+        .nav-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 50px; height: 50px; border-radius: 50%; background: var(--export-btn); color: #fff; border: none; font-size: 24px; cursor: pointer; z-index: 1000; box-shadow: 0 4px 10px rgba(0,0,0,0.2); transition: 0.2s; display: flex; align-items: center; justify-content: center; padding-bottom: 4px; pointer-events: auto;}
+        .nav-btn:hover { filter: brightness(0.8); transform: translateY(-50%) scale(1.1); }
+        .nav-btn:disabled { background: #94a3b8; cursor: not-allowed; transform: none; }
+        #prev-btn { left: 10px; }
+        #next-btn { right: 10px; }
+
+        /* WIDGETS */
+        .webgis-widget-card { 
+            position: absolute; 
+            background: var(--export-widget-bg) !important; 
+            border-radius: var(--export-widget-radius);
+            display: flex; 
+            flex-direction: column; 
+            overflow: hidden; 
+            pointer-events: auto;
+            box-shadow: var(--export-widget-shadow) !important;
+            border: var(--export-widget-border) !important;
+            backdrop-filter: var(--export-widget-filter) !important;
+            -webkit-backdrop-filter: var(--export-widget-filter) !important;
+        }
+
+        .webgis-widget-card:has(.webgis-stats-widget) .webgis-widget-header {
+            background: transparent !important;
+            border: none !important;
+        }
+
+        .webgis-widget-header { padding: 8px 12px; font-size: 11px; font-weight: bold; color: var(--export-title); display: flex; justify-content: space-between; align-items: center; }
+        
+        .webgis-widget-header .webgis-widget-close,
+        .webgis-widget-header .webgis-widget-edit,
+        .webgis-widget-header .webgis-widget-clone { display: none !important; }
+
+        .webgis-widget-content { padding: 1px; flex-grow: 1; display: flex; flex-direction: column; overflow: auto; position: relative; }
+        
+        
+        .webgis-data-table { width: 100%; border-collapse: collapse; font-size: 10px; color: var(--export-text); }
+        .webgis-data-table th { background: #f1f5f9; color: var(--export-title); padding: 6px; text-align: left; position: sticky; top: 0; white-space: nowrap; border-bottom: 1px solid #e2e8f0; }
+        .webgis-data-table td { border-bottom: 1px solid #f1f5f9; padding: 6px; text-align: left; white-space: nowrap; color: var(--export-text); }
+
+        
+        .webgis-carousel-text { color: var(--export-text) !important; }
+
+        .webgis-carousel-container { width: 100%;height: 100%;position: relative;cursor: pointer;overflow: hidden;display: flex;align-items: center;justify-content: center;background-color: transparent;}
+        
+        .webgis-carousel-img {width: 100%;height: 100%;object-fit: cover;display: none;}
+        .webgis-carousel-img.active {display: block;}
+    
+        .webgis-dot-container {position: absolute;bottom: 10px;left: 50%;transform: translateX(-50%);display: flex;gap: 6px;z-index: 20;}
+        .webgis-dot {width: 8px;height: 8px;background-color: rgba(255, 255, 255, 0.5);border-radius: 50%;border: 1px solid rgba(0,0,0,0.2);transition: all 0.3s;}
+        .webgis-dot.active {background-color: var(--export-btn); border-color: var(--export-btn); transform: scale(1.2);box-shadow: 0 0 5px rgba(0,0,0,0.3);}
+
+        path.leaflet-interactive:focus { outline: none !important; } 
+        path.leaflet-interactive { cursor: pointer !important; transition: fill-opacity 0.2s ease, opacity 0.2s ease, stroke-width 0.2s ease; }  
+        .leaflet-label-custom { background: transparent !important; border: none !important; box-shadow: none !important; font-weight: bold; color: #000; text-shadow: -1px -1px 0 #FFF, 1px -1px 0 #FFF, -1px 1px 0 #FFF, 1px 1px 0 #FFF; font-size: 11px !important; padding: 0 !important; white-space: nowrap !important; }
+        .leaflet-label-custom::before { display: none !important; }
+        *::-webkit-scrollbar { width: 6px; height: 6px; } *::-webkit-scrollbar-track { background: transparent; } *::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 10px; } .show-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(203, 213, 225, 0.8); }
+
+        body.webgis-dark-mode { background-color: #0f172a !important; }
+        body.webgis-dark-mode #dashboard-wrapper { background: #0f172a !important; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+        body.webgis-dark-mode #topbar { background: #1e293b !important; }
+        body.webgis-dark-mode #content-area { background: #0f172a !important; }
+        body.webgis-dark-mode #publish-title { color: var(--export-title) !important; }
+        body.webgis-dark-mode .link-btn { border-color: var(--export-btn) !important; color: var(--export-btn) !important; }
+        body.webgis-dark-mode .link-btn:hover { background: var(--export-btn) !important; color: #0f172a !important; }
+            
+        body.webgis-dark-mode #map-container { border-color: #1e293b !important; }
+        body.webgis-dark-mode .webgis-widget-card { background: rgba(30, 41, 59, 0.95) !important; border-color: #334155 !important; }
+        body.webgis-dark-mode .webgis-widget-header { background: #0f172a !important; border-bottom-color: #334155 !important; color: var(--export-title) !important; }
+        body.webgis-dark-mode .webgis-widget-content div { color: var(--export-text) !important; }
+        body.webgis-dark-mode .webgis-data-table th { background: #0f172a !important; color: var(--export-title) !important; border-bottom-color: #334155 !important; }
+        body.webgis-dark-mode .webgis-data-table td { border-bottom-color: #334155 !important; color: #e2e8f0 !important; }
+        body.webgis-dark-mode .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+        
+        .satelite-noturno { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+
+
+        /* ==============================================================
+           O CONTÊINER LOUCO (Arquitetura Responsiva Inteligente)
+           Intervém apenas no HTML final, preservando o modo Edição
+           ============================================================== */
+
+        /* 1. Telas Médias / Notebooks 15" (Max 1400px) */
+        @media (max-width: 1400px) {
+            #map-container {
+                left: 15px !important;
+                right: 380px !important; /* Espaço sagrado para a barra de widgets */
+                top: 15px !important;
+                bottom: 15px !important;
+                transition: all 0.3s ease-in-out;
+            }
+
+            #stats-area {
+                position: absolute !important;
+                top: 15px !important;
+                bottom: 15px !important;
+                right: 15px !important;
+                left: auto !important;
+                width: 350px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 20px !important;
+                overflow-y: auto !important;
+                overflow-x: hidden !important;
+                padding: 10px !important;
+                pointer-events: auto !important;
+                background: transparent !important;
+                z-index: 1000 !important;
+            }
+
+            #stats-area::-webkit-scrollbar { width: 6px; }
+            #stats-area::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 10px; }
+
+            .webgis-widget-card {
+                /* Anula a posição absoluta caótica baseada em % */
+                position: relative !important;
+                top: auto !important;
+                left: auto !important;
+                right: auto !important;
+                bottom: auto !important;
+                width: 100% !important; 
+                height: max-content !important; 
+                min-height: 280px !important; /* Altura segura para gráficos respirarem */
+                flex-shrink: 0 !important;
+                transform: none !important;
+                margin: 0 !important;
+            }
+
+            /* Correções Finas: Ajusta alturas dinâmicas baseadas no conteúdo do widget */
+            .webgis-widget-card:has(.webgis-stats-widget) { min-height: 120px !important; }
+            .webgis-widget-card:has(.webgis-filter-input) { min-height: 80px !important; }
+            .webgis-widget-card:has(.webgis-layer-menu) { min-height: 80px !important; }
+            .webgis-widget-card:has(.webgis-menu-btn) { min-height: 80px !important; }
+            .webgis-widget-card:has(.webgis-carousel-text) { min-height: 60px !important; }
+
+            /* --- NOVA ORDENAÇÃO DE PRIORIDADE (Flexbox Order) --- */
+            .webgis-widget-card[data-widget-type="filter"] { order: 1 !important; }
+            .webgis-widget-card[data-widget-type="text"],
+            .webgis-widget-card[data-widget-type="stats"],
+            .webgis-widget-card[data-widget-type="layer-menu"] { order: 2 !important; }
+            .webgis-widget-card[data-widget-type="bar"],
+            .webgis-widget-card[data-widget-type="bar-horizontal"],
+            .webgis-widget-card[data-widget-type="pie"],
+            .webgis-widget-card[data-widget-type="doughnut"],
+            .webgis-widget-card[data-widget-type="line"],
+            .webgis-widget-card[data-widget-type="boxplot"] { order: 3 !important; }
+            .webgis-widget-card[data-widget-type="table"] { order: 4 !important; }
+            .webgis-widget-card[data-widget-type="image"] { order: 5 !important; }
+            .webgis-widget-card[data-widget-type="shape"] { order: 6 !important; }
+
+            /* --- NOVA REGRA DA TABELA (Forçar altura e ativar scroll interno) --- */
+            .webgis-widget-card[data-widget-type="table"] {
+                height: 450px !important; /* Altura calculada para +- 20 linhas */
+                max-height: 55vh !important; /* Trava de segurança para monitores muito baixos */
+            }
+        }
+
+        /* 2. Telas Mobile / Smartphones (Max 768px) */
+        @media (max-width: 768px) {
+            body, html {
+                width: 100%;
+                height: auto !important;
+                min-height: 100%;
+                overflow-x: hidden;
+                overflow-y: auto;
+                display: block !important;
+            }
+
+            #dashboard-wrapper { height: auto; min-height: 100vh; margin: 0; overflow: visible; display: flex; flex-direction: column; width: 100%;}
+            
+            #topbar { flex-shrink: 0; }
+            
+            #content-area {
+                display: flex !important;
+                flex-direction: column !important;
+                padding: 0 !important;
+                height: auto !important;
+                flex-grow: 1;
+            }
+
+            #map-container {
+                position: relative !important;
+                width: 100% !important;
+                height: 55vh !important; /* Mapa vira o header do dashboard */
+                left: 0 !important; right: 0 !important; top: 0 !important; bottom: 0 !important;
+                border-radius: 0 !important;
+                border: none !important;
+                z-index: 1 !important;
+                flex-shrink: 0;
+            }
+
+            #stats-area {
+                /* Converte num Bottom Sheet Native-like */
+                position: relative !important;
+                width: 100% !important;
+                height: auto !important;
+                min-height: 45vh !important;
+                top: auto !important; bottom: auto !important; left: auto !important; right: auto !important;
+                display: grid !important;
+                grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) !important;
+                align-content: start;
+                gap: 15px !important;
+                padding: 20px 15px !important;
+                background: var(--export-dash-bg) !important;
+                border-top-left-radius: 20px !important;
+                border-top-right-radius: 20px !important;
+                box-shadow: 0 -10px 25px rgba(0,0,0,0.1) !important;
+                z-index: 10 !important;
+                margin-top: -15px !important; /* Cria efeito de sobreposição sobre o mapa */
+            }
+
+            .webgis-widget-card {
+                min-height: 250px !important;
+            }
+            
+            /* Força a tabela a esticar de ponta a ponta no mobile, melhorando a leitura */
+            .webgis-widget-card[data-widget-type="table"] {
+                grid-column: 1 / -1 !important; 
+            }
+
+            /* Ajuste dos botões de troca de camada para o rodapé */
+            .nav-btn { position: fixed !important; top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); transform: none; width: 40px; height: 40px; font-size: 20px; z-index: 2000; }
+            #prev-btn { left: 20px; }
+            #next-btn { right: 20px; }
+        }
+
+        /* Responsive normalization: preserve widget insertion order and allow all cards to remain reachable. */
+        @media (min-width: 769px) and (max-width: 1400px) {
+            #content-area {
+                display: flex !important;
+                min-height: 0;
+                gap: 15px;
+            }
+
+            #map-container {
+                position: relative !important;
+                inset: auto !important;
+                width: auto !important;
+                height: auto !important;
+                min-width: 0;
+                flex: 1 1 auto;
+                order: 1;
+            }
+
+            #stats-area {
+                position: relative !important;
+                inset: auto !important;
+                width: auto !important;
+                display: flex !important;
+                flex: 0 0 clamp(260px, 29vw, 350px);
+                min-width: 0;
+                min-height: 0;
+                align-self: stretch;
+                flex-direction: column;
+                gap: 12px !important;
+                overflow-y: auto !important;
+                overflow-x: hidden !important;
+                padding: 0 2px 0 0 !important;
+                order: 2;
+            }
+
+            .webgis-widget-card[data-widget-type] {
+                position: relative !important;
+                inset: auto !important;
+                order: var(--mobile-order, initial) !important;
+                width: 100% !important;
+                height: auto !important;
+                min-height: 0 !important;
+                flex-shrink: 0 !important;
+                margin: 0 !important;
+            }
+
+            .webgis-widget-card[data-widget-type="bar"],
+            .webgis-widget-card[data-widget-type="bar-horizontal"],
+            .webgis-widget-card[data-widget-type="pie"],
+            .webgis-widget-card[data-widget-type="doughnut"],
+            .webgis-widget-card[data-widget-type="line"],
+            .webgis-widget-card[data-widget-type="boxplot"] {
+                height: clamp(220px, 34vh, 300px) !important;
+            }
+
+            .webgis-widget-card[data-widget-type="table"] {
+                height: clamp(220px, 42vh, 360px) !important;
+                max-height: none !important;
+            }
+
+            .webgis-widget-card[data-widget-type="image"] {
+                height: clamp(160px, 30vh, 240px) !important;
+            }
+
+            .webgis-widget-card[data-widget-type="text"] { min-height: 90px !important; }
+            .webgis-widget-card[data-widget-type="stats"] { min-height: 120px !important; }
+            .webgis-widget-card[data-widget-type="filter"],
+            .webgis-widget-card[data-widget-type="layer-menu"] { min-height: 72px !important; }
+            .webgis-widget-card[data-widget-type="shape"] { min-height: 80px !important; }
+        }
+
+        @media (max-width: 768px) {
+            #content-area {
+                display: flex !important;
+                flex-direction: column !important;
+                min-height: 0;
+                gap: 12px;
+            }
+
+            #map-container {
+                position: relative !important;
+                inset: auto !important;
+                width: 100% !important;
+                height: clamp(260px, 55vh, 420px) !important;
+                flex: none;
+                order: var(--mobile-order, 1) !important;
+            }
+
+            #stats-area { display: contents !important; }
+
+            .webgis-widget-card[data-widget-type] {
+                position: relative !important;
+                inset: auto !important;
+                order: var(--mobile-order, 2) !important;
+                width: 100% !important;
+                min-width: 0;
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+            }
+
+            #map-container.webgis-mobile-hidden,
+            .webgis-widget-card.webgis-mobile-hidden { display: none !important; }
+
+            .webgis-widget-card[data-widget-type="bar"],
+            .webgis-widget-card[data-widget-type="bar-horizontal"],
+            .webgis-widget-card[data-widget-type="pie"],
+            .webgis-widget-card[data-widget-type="doughnut"],
+            .webgis-widget-card[data-widget-type="line"],
+            .webgis-widget-card[data-widget-type="boxplot"] {
+                height: clamp(220px, 42vh, 320px) !important;
+            }
+
+            .webgis-widget-card[data-widget-type="table"] {
+                height: clamp(220px, 50vh, 360px) !important;
+                max-height: none !important;
+            }
+
+            .webgis-widget-card[data-widget-type="image"] {
+                height: clamp(160px, 34vh, 260px) !important;
+            }
+
+            .webgis-widget-card[data-widget-type="text"] { min-height: 90px !important; }
+            .webgis-widget-card[data-widget-type="stats"] { min-height: 120px !important; }
+            .webgis-widget-card[data-widget-type="filter"],
+            .webgis-widget-card[data-widget-type="layer-menu"] { min-height: 72px !important; }
+            .webgis-widget-card[data-widget-type="shape"] { min-height: 80px !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <button id="prev-btn" class="nav-btn" onclick="changeLayer(-1)">&#8249;</button>
+    
+    <div id="dashboard-wrapper">
+        <div id="topbar">
+            <div id="logo-container"></div>
+            <div id="publish-title">CARREGANDO...</div>
+            <div id="links-container" style="display:flex; gap:10px;"></div>
+        </div>
+
+        <div id="content-area">
+            <div id="stats-area"></div>
+            <div id="map-container"></div>
+        </div>
+    </div>
+    
+    <button id="next-btn" class="nav-btn" onclick="changeLayer(1)">&#8250;</button>
+
+    <script>
+        const appData = {"logoSrc":"https://rnmiknlgkaolclgmtbvh.supabase.co/storage/v1/object/public/projetos-assets/54de966a-37ff-446a-a567-8f049a977951/1010c230-6877-49a0-9838-ce3297dd2135/logo.png","basemap":{"url":"https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png?key=cb1_2ljk_1_c5ce702d28cd3f5e9291d641","attribution":"© CartoDB","className":""},"isDarkMode":false,"customColors":{"title":"#76440e","text":"#3c3021","btn":"#b76b19","chart":"warm","dashBg":"#faf4e9","widgetBg":"#ffffffff","gridColor":"rgba(0,0,0,0.05)","widgetShadow":"0 10px 25px rgba(0,0,0,0.1)","widgetFilter":"none","widgetBorder":"1px solid #e2e8f0","widgetRadius":"8px"},"layers":[{"id":"drive_1798472642420cijgn","name":"Fiscalizações · Campo Grande","title":"CAMPO EM AÇÃO · Fiscalizações","geoJsonData":{"type":"FeatureCollection","name":"03_Fiscalizacoes_Campo_Grande_DEMO","features":[{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-001","Setor":"Centro","Tipo":"Ambiental","Situacao":"Concluída","Prioridade":"Alta","Prazo_dias":2,"Quantidade":1,"Mes":"Outubro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.615,-20.46]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-002","Setor":"Norte","Tipo":"Obras","Situacao":"Em andamento","Prioridade":"Média","Prazo_dias":5,"Quantidade":1,"Mes":"Novembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.6,-20.445]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-003","Setor":"Nordeste","Tipo":"Posturas","Situacao":"Programada","Prioridade":"Baixa","Prazo_dias":8,"Quantidade":1,"Mes":"Dezembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.585,-20.43]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-004","Setor":"Leste","Tipo":"Sanitária","Situacao":"Concluída","Prioridade":"Alta","Prazo_dias":3,"Quantidade":1,"Mes":"Outubro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.57,-20.46]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-005","Setor":"Leste","Tipo":"Ambiental","Situacao":"Concluída","Prioridade":"Média","Prazo_dias":4,"Quantidade":1,"Mes":"Novembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.55,-20.445]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-006","Setor":"Oeste","Tipo":"Obras","Situacao":"Em andamento","Prioridade":"Baixa","Prazo_dias":7,"Quantidade":1,"Mes":"Dezembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.625,-20.48]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-007","Setor":"Sul","Tipo":"Posturas","Situacao":"Programada","Prioridade":"Alta","Prazo_dias":1,"Quantidade":1,"Mes":"Outubro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.605,-20.505]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-008","Setor":"Sul","Tipo":"Sanitária","Situacao":"Concluída","Prioridade":"Média","Prazo_dias":6,"Quantidade":1,"Mes":"Novembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.58,-20.49]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-009","Setor":"Sudeste","Tipo":"Ambiental","Situacao":"Concluída","Prioridade":"Baixa","Prazo_dias":9,"Quantidade":1,"Mes":"Dezembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.555,-20.485]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-010","Setor":"Oeste","Tipo":"Obras","Situacao":"Em andamento","Prioridade":"Alta","Prazo_dias":2,"Quantidade":1,"Mes":"Outubro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.65,-20.455]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-011","Setor":"Norte","Tipo":"Posturas","Situacao":"Programada","Prioridade":"Média","Prazo_dias":5,"Quantidade":1,"Mes":"Novembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.63,-20.425]}},{"type":"Feature","properties":{"Protocolo":"FIS-DEMO-012","Setor":"Sul","Tipo":"Sanitária","Situacao":"Concluída","Prioridade":"Baixa","Prazo_dias":4,"Quantidade":1,"Mes":"Dezembro","Fonte":"Simulação GEODASH"},"geometry":{"type":"Point","coordinates":[-54.575,-20.52]}}]},"styleConfig":{"type":"simple","catMap":{"Concluída":"#4a335e","Programada":"#b678af","Em andamento":"#96d83f"},"opacity":80,"catColumn":"Situacao","fillColor":"#e59426","isNumeric":false,"labelMode":"hover","borderColor":"#74481a","labelColumn":"Protocolo","pointRadius":10},"widgets":[{"id":"w_1798472693215d3qku","col":"Prioridade","top":"22.688%","left":"1.19497%","type":"filter","alias":"Prioridade","title":"FILA POR PRIORIDADE","width":"26.4151%","height":"10.2035%","zIndex":"517","bgColor":"#b76b19","textColor":"#ffffff","filterStyle":"button","leftPct":1.19497,"topPct":22.688,"widthPct":26.4151,"heightPct":10.2035},{"id":"w_1798472733601sk2z8","col":"Prazo_dias","top":"0%","left":"73.8994%","type":"stats","title":"PANORAMA OPERACIONAL","width":"24.5264%","height":"26.5279%","layout":"column","zIndex":"513","aliases":["Prazo médio · dias","Vistorias"],"bgColor":"#f6dfb5","metrics":["avg","count"],"fontSize":"18","textColor":"#69400f","customIcons":{},"leftPct":73.8994,"topPct":0,"widthPct":24.5264,"heightPct":26.5279},{"id":"w_1798472756573ylecz","top":"27.9901%","left":"73.8975%","type":"table","title":"PROTOCOLOS EM CAMPO","width":"24.4654%","height":"71.8866%","zIndex":"514","aliases":["Protocolo","Tipo","Situação"],"columns":["Protocolo","Tipo","Situacao"],"leftPct":73.8975,"topPct":27.9901,"widthPct":24.4654,"heightPct":71.8866},{"id":"w_1798472710951dm4to","top":"34.7719%","left":"1.19497%","type":"bar","limit":100,"order":"desc","title":"FISCALIZAÇÃO POR TIPO","width":"26.4151%","height":"37.7544%","zIndex":"518","aliases":[],"valCols":["Quantidade"],"fontSize":12,"labelCol":"Tipo","xAliases":[],"legendPos":"none","omitLabels":false,"leftPct":1.19497,"topPct":34.7719,"widthPct":26.4151,"heightPct":37.7544},{"id":"w_1798472767722b7bd2","top":"74.3527%","left":"1.25786%","type":"text","align":"left","texts":["<div style=\"font:12px/1.55 Arial;color:#6b4c24\"><b>VISTORIAS FICTÍCIAS</b><br>Descrição: simulação criada para este WebGIS. Protocolos, prioridades, situações e prazos inventados. Pontos aproximados em Campo Grande/MS, sem relação com fiscalizações, imóveis ou responsáveis reais.</div>"],"title":"NOTA DE DADOS","width":"26.6038%","height":"25.1541%","zIndex":"519","fontSize":"12","textStyle":"normal","fontFamily":"Arial, sans-serif","leftPct":1.25786,"topPct":74.3527,"widthPct":26.6038,"heightPct":25.1541},{"id":"w_1798472677298vzxnp","top":"0%","left":"1.0682%","type":"text","align":"left","texts":["<div style=\"font-family:Arial;color:#69400f;border-left:6px solid #e59426;padding-left:12px\"><span style=\"font-size:11px;letter-spacing:1.5px\">CAMPO GRANDE · 2026</span><h2 style=\"font-size:24px;margin:9px 0\">O território em acompanhamento.</h2><p style=\"font-size:13px;line-height:1.5\">Selecione uma prioridade e compare as vistorias por tipo. O mapa central localiza os protocolos.</p></div>"],"title":"FISCALIZAÇÃO DE OBRAS URBANAS","width":"26.4151%","height":"21.4261%","zIndex":"516","fontSize":"12","textStyle":"normal","fontFamily":"Arial, sans-serif","leftPct":1.0682,"topPct":0,"widthPct":26.4151,"heightPct":21.4261}],"mobileLayout":[{"id":"map","name":"Mapa","hidden":false},{"id":"w_1798472677298vzxnp","name":"Bloco de texto","hidden":false},{"id":"w_1798472693215d3qku","name":"Filtro","hidden":false},{"id":"w_1798472710951dm4to","name":"Gráfico de barras","hidden":false},{"id":"w_1798472733601sk2z8","name":"Estatísticas","hidden":false},{"id":"w_1798472756573ylecz","name":"Tabela de dados","hidden":false},{"id":"w_1798472767722b7bd2","name":"Bloco de texto","hidden":false}],"mapLeftPct":28.930817610062892,"mapRightPct":27.044025157232703,"view":{"center":{"lat":-20.472611813155105,"lng":-54.59999084472657},"zoom":13},"resizerLeft":"28.930817610062892%","resizerRight":"27.044025157232703%"}]};
+        
+        let map;
+        let currentLayerGroup = null;
+        let currentIndex = 0;
+
+        let globalSelectedLayerIds = new Set();
+
+        function updateAllDashboards(preFilteredFeatures = null) {
+            let activeFeatures = [];
+            const data = appData.layers[currentIndex];
+
+            if (preFilteredFeatures) {
+                activeFeatures = preFilteredFeatures;
+            } else if (globalSelectedLayerIds.size === 0 || globalSelectedLayerIds.has(-999999)) {
+                data.geoJsonData.features.forEach(f => activeFeatures.push(f));
+            } else {
+                if (data.styleConfig.type !== 'heatmap' && currentLayerGroup && currentLayerGroup.eachLayer) {
+                    currentLayerGroup.eachLayer(l => {
+                        if (globalSelectedLayerIds.has(l._leaflet_id) && l.feature) activeFeatures.push(l.feature);
+                    });
+                } else {
+                    data.geoJsonData.features.forEach(f => activeFeatures.push(f));
+                }
+            }
+            
+            document.querySelectorAll('.webgis-widget-card canvas, .webgis-data-table, .webgis-stats-widget').forEach(el => {
+                 if (typeof el.recalculateData === 'function') el.recalculateData(activeFeatures);
+            });
+        }
+
+        const generateSmartPalette = (theme) => {
+            const palettes = {
+                classic: ['#1F5568', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#64748b'],
+                grayscale: ['#44403c', '#57534e', '#78716c', '#a8a29e', '#d6d3d1', '#e7e5e4', '#f5f5f4', '#fafaf9', '#1c1917', '#000000'],
+                bluescale: ['#1e3a8a', '#1d4ed8', '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#dbeafe', '#eff6ff', '#0f172a'],
+                warm: ['#991b1b', '#b91c1c', '#dc2626', '#ea580c', '#f97316', '#fb923c', '#d97706', '#f59e0b', '#fcd34d', '#7f1d1d'],
+                earth: ['#166534', '#15803d', '#16a34a', '#22c55e', '#4ade80', '#84cc16', '#a3e635', '#bef264', '#d9f99d', '#14532d']
+            };
+            if (theme && theme.startsWith('#')) return [theme, '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b'];
+            return palettes[theme] || palettes.classic;
+        };
+
+        function init() {
+            if (appData.isDarkMode) document.body.classList.add('webgis-dark-mode');
+            
+
+            const logoArea = document.getElementById('logo-container');
+            if(appData.logoSrc) {
+                logoArea.innerHTML = `<img src="${appData.logoSrc}" />`;
+            } else {
+                logoArea.innerHTML = `<span style="color:#be123c; font-weight:bold; font-size:11px;">PAINEL WEBGIS</span>`;
+            }
+
+            
+            map = L.map('map-container', { zoomControl: false, preferCanvas: true });
+            
+            if (appData.basemap.url) {
+                L.tileLayer(appData.basemap.url, { 
+                    attribution: appData.basemap.attribution,
+                    className: appData.basemap.className 
+                }).addTo(map);
+            }
+            
+            renderLayer();
+        }
+
+        function changeLayer(direction) {
+            currentIndex = (currentIndex + direction + appData.layers.length) % appData.layers.length;
+            renderLayer();
+        }
+
+        function goToLayerById(id) {
+            const index = appData.layers.findIndex(l => l.id === id);
+            if (index !== -1) {
+                currentIndex = index;
+                renderLayer();
+            }
+        }
+
+        function renderLayer() {
+            const data = appData.layers[currentIndex];
+            const mobileLayout = Array.isArray(data.mobileLayout) ? data.mobileLayout : [];
+            document.getElementById('publish-title').innerText = data.title;
+
+            // FUNCAO DE RENDERIZAÇÃO DO MAPA FINAL
+            const mapContainer = document.getElementById('map-container');
+            if (mapContainer) {
+                mapContainer.style.left = `calc(1px + ${data.mapLeftPct}%)`;
+                mapContainer.style.right = `calc(1px + ${data.mapRightPct}%)`;
+                const mapMobileIndex = mobileLayout.findIndex(item => item.id === 'map');
+                const mapMobileItem = mapMobileIndex >= 0 ? mobileLayout[mapMobileIndex] : null;
+                mapContainer.style.setProperty('--mobile-order', String(mapMobileIndex >= 0 ? mapMobileIndex + 1 : 1));
+                mapContainer.classList.toggle('webgis-mobile-hidden', Boolean(mapMobileItem?.hidden));
+            }
+
+            if(currentLayerGroup) map.removeLayer(currentLayerGroup);
+            
+            const conf = data.styleConfig;
+            const fOpac = (conf.transparency !== undefined ? (100 - conf.transparency) / 100 : 1.0) * (conf.fillOpacity !== undefined ? conf.fillOpacity / 100 : 1.0);
+            const bOpac = (conf.transparency !== undefined ? (100 - conf.transparency) / 100 : 1.0) * (conf.borderOpacity !== undefined ? conf.borderOpacity / 100 : 1.0);
+
+            if (conf.type === 'heatmap') {
+                const points = [];
+                data.geoJsonData.features.forEach(f => {
+                    if (f.geometry && f.geometry.type === 'Point') points.push([f.geometry.coordinates[1], f.geometry.coordinates[0], 1.0]);
+                });
+                
+                const gradients = {
+                    classic: {0.2: '#1F5568', 0.4: '#10b981', 0.6: '#f59e0b', 0.8: '#ef4444', 1.0: '#8b5cf6'},
+                    grayscale: {0.2: '#a8a29e', 0.4: '#78716c', 0.6: '#57534e', 0.8: '#44403c', 1.0: '#1c1917'},
+                    bluescale: {0.2: '#93c5fd', 0.4: '#60a5fa', 0.6: '#3b82f6', 0.8: '#1d4ed8', 1.0: '#1e3a8a'},
+                    warm: {0.2: '#fcd34d', 0.4: '#fb923c', 0.6: '#f97316', 0.8: '#ea580c', 1.0: '#b91c1c'},
+                    earth: {0.2: '#d9f99d', 0.4: '#a3e635', 0.6: '#84cc16', 0.8: '#22c55e', 1.0: '#15803d'}
+                };
+                
+                currentLayerGroup = L.heatLayer(points, { 
+                    radius: conf.heatRadius || 25, 
+                    blur: conf.heatBlur || 15, 
+                    minOpacity: 0.35,
+                    gradient: gradients[conf.heatGradient || 'classic'] 
+                }).addTo(map);
+            } else if (conf.type === 'cluster') {
+                currentLayerGroup = L.markerClusterGroup({
+                    iconCreateFunction: function(cluster) {
+                        const count = cluster.getChildCount();
+                        const color = conf.clusterColor || '#1F5568';
+                        return L.divIcon({ html: `<div style="background-color: ${color}; color: white; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 2px solid white; box-shadow: 0 0 4px rgba(0,0,0,0.5);">${count}</div>`, className: 'custom-cluster-icon', iconSize: L.point(30, 30) });
+                    }
+                });
+                const subLayer = L.geoJSON(data.geoJsonData, {
+                    pointToLayer: (feature, latlng) => L.circleMarker(latlng, { radius: 6, fillColor: conf.fillColor || '#ccc', color: conf.borderColor || '#333', weight: 1, fillOpacity: 0.8 })
+                });
+                currentLayerGroup.addLayer(subLayer);
+                map.addLayer(currentLayerGroup);
+
+            } else {
+                currentLayerGroup = L.geoJSON(data.geoJsonData, {
+                    smoothFactor: 2.0, 
+                    interactive: true, 
+                    onEachFeature: (feature, layer) => {
+                        layer.on('click', (e) => {
+                            const id = layer._leaflet_id;
+                            if (e.originalEvent.shiftKey) {
+                                if (globalSelectedLayerIds.has(id)) globalSelectedLayerIds.delete(id);
+                                else globalSelectedLayerIds.add(id);
+                            } else {
+                                if (globalSelectedLayerIds.has(id) && globalSelectedLayerIds.size === 1) globalSelectedLayerIds.clear();
+                                else { globalSelectedLayerIds.clear(); globalSelectedLayerIds.add(id); }
+                            }
+
+                            currentLayerGroup.eachLayer(l => {
+                                if (globalSelectedLayerIds.size === 0) {
+                                    l.setStyle({ opacity: bOpac, fillOpacity: fOpac, weight: conf.borderWeight !== undefined ? conf.borderWeight : 1 });
+                                } else {
+                                    if (globalSelectedLayerIds.has(l._leaflet_id)) {
+                                        l.setStyle({ opacity: 1, fillOpacity: Math.min(1, fOpac + 0.4), weight: 3, color: '#fff' });
+                                        l.bringToFront();
+                                    } else {
+                                        l.setStyle({ opacity: 0.15, fillOpacity: 0.15, weight: 1 });
+                                    }
+                                }
+                            });
+                            updateAllDashboards();
+                        });
+                    },
+                    style: (feature) => {
+                        let fColor = conf.fillColor;
+                        if (conf.type === 'categorized' && conf.catColumn) {
+                            const val = feature.properties[conf.catColumn];
+                            if (conf.isNumeric && conf.numericBreaks) {
+                                let bObj = conf.numericBreaks.find(b => val <= b.max) || conf.numericBreaks[conf.numericBreaks.length-1];
+                                fColor = bObj ? bObj.color : conf.fillColor;
+                            } else if (conf.catMap) {
+                                fColor = conf.catMap[val] || conf.fillColor;
+                            }
+                        }
+                        return { color: conf.borderColor, opacity: bOpac, weight: conf.borderWeight !== undefined ? conf.borderWeight : 1, dashArray: conf.borderDash || null, fillColor: fColor, fillOpacity: fOpac };
+                    },
+                    pointToLayer: (feature, latlng) => {
+                        let pColor = conf.fillColor;
+                        let pRadius = conf.pointRadius !== undefined ? conf.pointRadius : 3;
+
+                        if (conf.type === 'categorized' && conf.catColumn) {
+                            const val = feature.properties[conf.catColumn];
+                            if (conf.isNumeric && conf.numericBreaks) {
+                                let bObj = conf.numericBreaks.find(b => val <= b.max) || conf.numericBreaks[conf.numericBreaks.length-1];
+                                pColor = bObj ? bObj.color : conf.fillColor;
+                                if (conf.useVariableSize) {
+                                    const minVal = conf.numericBreaks[0].min;
+                                    const maxVal = conf.numericBreaks[conf.numericBreaks.length - 1].max;
+                                    const rMin = conf.minPointRadius || 3;
+                                    const rMax = conf.maxPointRadius || 20;
+                                    if (maxVal > minVal) { pRadius = rMin + ((val - minVal) / (maxVal - minVal) * (rMax - rMin)); }
+                                }
+                            } else if (conf.catMap) {
+                                pColor = conf.catMap[val] || conf.fillColor;
+                            }
+                        }
+                        return L.circleMarker(latlng, { radius: pRadius, fillColor: pColor, color: conf.borderColor, weight: conf.borderWeight !== undefined ? conf.borderWeight : 1, dashArray: conf.borderDash || null, fillOpacity: fOpac, opacity: bOpac });
+                    }
+                }).addTo(map);
+            }
+            
+            if (conf.labelColumn) {
+                currentLayerGroup.eachLayer(fl => {
+                    const val = fl.feature.properties[conf.labelColumn];
+                    if(val !== undefined && val !== null && val !== "") {
+                        fl.bindTooltip(String(val), { permanent: conf.labelMode === 'fixed', direction: 'center', className: 'leaflet-label-custom', interactive: false });
+                    }
+                });
+            }
+
+            setTimeout(() => { 
+                if (map) {
+                    map.invalidateSize({ pan: false }); 
+                    map.setView(data.view.center, data.view.zoom, { animate: false });
+                }
+            }, 450); 
+
+            const stage = document.getElementById('stats-area');
+            stage.innerHTML = '';
+
+            data.widgets.forEach((w, widgetIndex) => {
+                const card = document.createElement('div');
+                card.className = 'webgis-widget-card'; 
+                card.setAttribute('data-widget-type', w.type); // <-- NOVA LINHA: Identificador para o CSS
+                const mobileItemIndex = mobileLayout.findIndex(item => item.id === w.id);
+                const mobileItem = mobileItemIndex >= 0 ? mobileLayout[mobileItemIndex] : null;
+                card.classList.toggle('webgis-mobile-hidden', Boolean(mobileItem?.hidden));
+                
+                const t = w.topPct !== undefined ? w.topPct + '%' : w.top;
+                const l = w.leftPct !== undefined ? w.leftPct + '%' : w.left;
+                const wd = w.widthPct !== undefined ? w.widthPct + '%' : w.width;
+                const h = w.heightPct !== undefined ? w.heightPct + '%' : w.height;
+                const z = w.zIndex || 500;
+                
+
+                // Processamento do fundo e borda isolados para a publicação
+                let customStyles = "";
+                if (w.customBg) customStyles += `background: ${w.customBg} !important; `;
+                if (w.customBorderWidth !== undefined) {
+                    if (w.customBorderWidth === 0) customStyles += `border: none !important; `;
+                    else customStyles += `border: ${w.customBorderWidth}px solid var(--export-text) !important; `;
+                }
+                
+                card.style.cssText = `top:${t}; left:${l}; width:${wd}; height:${h}; z-index:${z}; ${customStyles}`;
+                card.style.setProperty('--mobile-order', String(mobileItemIndex >= 0 ? mobileItemIndex + 1 : mobileLayout.length + widgetIndex + 1));
+
+
+                let html = '';
+                const hasTitle = w.title && w.title.trim() !== '';
+                
+                if (hasTitle) {
+                    html += `<div class="webgis-widget-header">${w.title}</div>`;
+                }
+                
+                
+                const widgetStyle = w.hideScroll ? 'style="overflow: hidden !important;"' : '';
+                html += `<div class="webgis-widget-content" ${widgetStyle}>`;
+                
+
+                if (w.type === 'text') {
+                    const alignStyle = w.align || 'center'; 
+                    const fontSizeStyle = w.fontSize || '12';
+                    const textsArray = w.texts || (w.text ? [w.text] : []);
+                    const carouselId = 'text-carousel-' + Math.random().toString(36).substr(2, 9);
+                    
+                    let flexJustify = 'center';
+                    if (alignStyle === 'left' || alignStyle === 'justify') flexJustify = 'flex-start';
+                    if (alignStyle === 'right') flexJustify = 'flex-end';
+                    
+                    html += `<div class="webgis-carousel-container" id="${carouselId}" style="flex-direction:column; align-items:flex-start;">`;
+                    html += `<div style="flex-grow:1; width:100%; position:relative; overflow:hidden;">`;
+                    textsArray.forEach((txt, i) => {
+                        const activeCls = i === 0 ? 'active' : '';
+                        html += `<div class="webgis-carousel-text ${activeCls}" style="display:${i===0?'flex':'none'}; align-items:center; justify-content:${flexJustify}; width:100%; height:100%; overflow-y:auto; font-size: ${fontSizeStyle}px; font-family:${w.fontFamily || 'Arial, sans-serif'}; font-weight:${['bold', 'bold-italic'].includes(w.textStyle) ? '700' : '400'}; font-style:${['italic', 'bold-italic'].includes(w.textStyle) ? 'italic' : 'normal'}; color:var(--export-text); text-align: ${alignStyle}; white-space:pre-wrap; word-wrap:break-word; padding:5px;">${txt}</div>`;
+                    });
+                    
+                    if (textsArray.length > 1) {
+                        html += `<div class="webgis-dot-container" style="position:relative; bottom:0; margin-top:10px; z-index:20;">`;
+                        textsArray.forEach((_, i) => {
+                            const activeCls = i === 0 ? 'active' : '';
+                            html += `<div class="webgis-dot ${activeCls}" style="border-color:var(--export-btn); background-color:${i===0?'var(--export-btn)':'transparent'};"></div>`;
+                        });
+                        html += `</div>`;
+                    }
+                    html += `</div></div>`;
+                    
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    if (textsArray.length > 1) {
+                        setTimeout(() => {
+                            const cont = document.getElementById(carouselId);
+                            if(!cont) return;
+                            const txts = cont.querySelectorAll('.webgis-carousel-text');
+                            const dots = cont.querySelectorAll('.webgis-dot');
+                            
+                            if (txts.length === 0) return; 
+
+                            let cIdx = 0;
+                            const rotate = () => {
+                                if (!txts[cIdx]) return; 
+                                txts[cIdx].style.display = 'none';
+                                if (dots[cIdx]) dots[cIdx].style.backgroundColor = 'transparent';
+                                
+                                cIdx = (cIdx + 1) % textsArray.length;
+                                
+                                if (txts[cIdx]) txts[cIdx].style.display = 'flex';
+                                if (dots[cIdx]) dots[cIdx].style.backgroundColor = 'var(--export-btn)';
+                            };
+                            cont.onclick = rotate;
+                            setInterval(rotate, 5000);
+                        }, 100);
+                    }
+                }   
+                else if (w.type === 'image') {
+                    const images = w.images || [];
+                    let cIndex = 0;
+                    const carouselId = 'carousel-' + Math.random().toString(36).substr(2, 9);
+
+                    html += `<div class="webgis-carousel-container" id="${carouselId}">`;
+                    
+                    images.forEach((img, i) => {
+                        const activeCls = i === 0 ? 'active' : '';
+                        html += `<img src="${img}" class="webgis-carousel-img ${activeCls}">`;
+                    });
+
+                    if (images.length > 1) {
+                        html += `<div class="webgis-dot-container">`;
+                        
+                        images.forEach((_, i) => {
+                            const activeCls = i === 0 ? 'active' : '';
+                            html += `<div class="webgis-dot ${activeCls}"></div>`;
+                        });
+
+                        html += `</div>`;
+                    }
+
+                    html += `</div></div>`;
+                    
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    if (images.length > 1) {
+                        setTimeout(() => {
+                            const cont = document.getElementById(carouselId);
+                            if(!cont) return;
+                            const imgs = cont.querySelectorAll('.webgis-carousel-img');
+                            const dots = cont.querySelectorAll('.webgis-dot');
+
+                            if (imgs.length === 0) return; 
+
+                            const rotate = () => {
+                                if (!imgs[cIndex]) return; 
+                                imgs[cIndex].classList.remove('active');
+                                if (dots[cIndex]) dots[cIndex].classList.remove('active');
+                                
+                                cIndex = (cIndex + 1) % images.length;
+                                
+                                if (imgs[cIndex]) imgs[cIndex].classList.add('active');
+                                if (dots[cIndex]) dots[cIndex].classList.add('active');
+                            };
+
+                            cont.onclick = rotate;
+                            setInterval(rotate, 5000);
+                        }, 100);
+                    }
+                }
+                else if (w.type === 'table') {
+                    const tableId = 'tb_' + Math.random().toString(36).substr(2,9); 
+                    html += `<div style="overflow:auto; width:100%; height:100%;"><table class="webgis-data-table" id="${tableId}"><thead><tr>`;
+                    w.columns.forEach((col, idx) => {
+                        let headerName = (w.aliases[idx] && w.aliases[idx] !== "") ? w.aliases[idx] : col;
+                        html += `<th>${headerName}</th>`;
+                    });
+                    html += `</tr></thead><tbody>`;
+                    let count = 0;
+                    data.geoJsonData.features.forEach(f => {
+                        if(count < 1000) {
+                            html += `<tr>`;
+                            w.columns.forEach(col => { html += `<td>${f.properties[col] || '-'}</td>`; });
+                            html += `</tr>`;
+                            count++;
+                        }
+                    });
+                    html += `</tbody></table></div></div>`;
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    setTimeout(() => {
+                        const tb = document.getElementById(tableId);
+                        if(tb) {
+                            tb.recalculateData = function(features) {
+                                let tbHtml = ''; let c = 0;
+                                let cols = w.columns; 
+                                features.forEach(f => {
+                                    if(c < 100) {
+                                        tbHtml += '<tr>';
+                                        cols.forEach(col => { tbHtml += `<td>${f.properties[col] || '-'}</td>`; });
+                                        tbHtml += '</tr>';
+                                        c++;
+                                    }
+                                });
+                                tb.querySelector('tbody').innerHTML = tbHtml;
+                            };
+                        }
+                    }, 100);
+                }
+                else if (['bar', 'bar-horizontal', 'pie', 'doughnut', 'line'].includes(w.type)) {
+                    const cid = 'c_' + Math.random().toString(36).substr(2,9);
+                    html += `<canvas id="${cid}"></canvas></div>`;
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    const valColsArray = w.valCols || (w.valCol ? [w.valCol] : []);
+
+                    let dMap = {};
+                    data.geoJsonData.features.forEach(f => {
+                        let rLbl = f.properties[w.labelCol];
+                        if(rLbl === null || rLbl === undefined || rLbl === "") return;
+                        let lbl = String(rLbl);
+                        if(!dMap[lbl]) { dMap[lbl] = {}; valColsArray.forEach(col => dMap[lbl][col] = 0); }
+                        valColsArray.forEach(col => {
+                            let val = Number(f.properties[col]);
+                            if(!isNaN(val)) dMap[lbl][col] += val;
+                        });
+                    });
+
+                    let sKeys = Object.keys(dMap).sort((a,b) => {
+                        let sumA = valColsArray.reduce((acc, col) => acc + dMap[a][col], 0);
+                        let sumB = valColsArray.reduce((acc, col) => acc + dMap[b][col], 0);
+                        if (w.order === 'asc') return sumA - sumB; // AQUI FICA 'w' E NÃO 'config'
+                        if (w.order === 'az') return a.localeCompare(b);
+                        if (w.order === 'za') return b.localeCompare(a);
+                        return sumB - sumA;
+                    }).slice(0, w.limit || 15);
+
+                    let displayLabels = sKeys.map((key, i) => {
+                        if (w.xAliases && !Array.isArray(w.xAliases) && w.xAliases[key]) return w.xAliases[key];
+                        if (w.xAliases && Array.isArray(w.xAliases) && w.xAliases[i]) return w.xAliases[i]; // Fallback projeto antigo
+                        return key;
+                    });
+
+                    setTimeout(() => {
+                        const baseColors = generateSmartPalette(appData.customColors.chart);
+                        let actualType = w.type;
+                        let fontSize = w.fontSize || 10;
+                        let chartOptions = { 
+                            responsive: true, 
+                            maintainAspectRatio: false, 
+                            plugins: { 
+                                legend: {
+                                    display: w.legendPos !== 'none', 
+                                    position: w.legendPos === 'none' ? 'right' : w.legendPos,
+                                    labels: { color: appData.customColors.text, font: { size: fontSize }, usePointStyle: true, pointStyle: 'circle' }
+                                } 
+                            },
+                            scales: ['pie', 'doughnut'].includes(w.type) ? {} : {
+                                x: { ticks: { display: !w.omitLabels, color: appData.customColors.text, font: { size: fontSize } } },
+                                y: { ticks: { display: !w.omitLabels, color: appData.customColors.text, font: { size: fontSize } } }
+                            }
+                        };
+
+                        if (w.type === 'bar-horizontal') { actualType = 'bar'; chartOptions.indexAxis = 'y'; }
+                        if (w.type === 'doughnut') { actualType = 'doughnut'; }
+
+                        let dataLen = sKeys.length;
+                        if (actualType === 'bar') {
+                            chartOptions.animation = {
+                                delay: (ctx) => {
+                                    let delay = 0;
+                                    if (ctx.type === 'data' && ctx.mode === 'default' && !ctx.dropped) {
+                                        delay = ctx.dataIndex * 100 + ctx.datasetIndex * 100;
+                                        ctx.dropped = true;
+                                    }
+                                    return delay;
+                                }
+                            };
+                        } else if (actualType === 'line') {
+                            if (dataLen > 10) {
+                                let delayBetweenPoints = 2000 / dataLen;
+                                chartOptions.animation = {
+                                    x: {
+                                        type: 'number', easing: 'linear', duration: delayBetweenPoints, from: NaN,
+                                        delay(ctx) { if (ctx.type !== 'data' || ctx.xStarted) return 0; ctx.xStarted = true; return ctx.index * delayBetweenPoints; }
+                                    },
+                                    y: {
+                                        type: 'number', easing: 'linear', duration: delayBetweenPoints,
+                                        from: (ctx) => ctx.index === 0 ? ctx.chart.scales.y.getPixelForValue(100) : ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.index - 1].getProps(['y'], true).y,
+                                        delay(ctx) { if (ctx.type !== 'data' || ctx.yStarted) return 0; ctx.yStarted = true; return ctx.index * delayBetweenPoints; }
+                                    }
+                                };
+                            } else {
+                                chartOptions.animations = {
+                                    tension: { duration: 1500, easing: 'linear', from: 0.4, to: 0.1, loop: true }
+                                };
+                            }
+                        }
+                        
+                        let cDatasets = valColsArray.map((col, idx) => {
+                            let chartData = sKeys.map(k => dMap[k][col]);
+                            
+                            let isLine = actualType === 'line';
+                            let isSingleLine = isLine && valColsArray.length === 1;
+                            
+                            let bgColors = isLine ? (isSingleLine ? baseColors[idx % baseColors.length] + '40' : 'transparent') : (valColsArray.length > 1 ? baseColors[idx % baseColors.length] : baseColors);
+                            
+                            let labelName = col;
+                            if (w.aliases && !Array.isArray(w.aliases) && w.aliases[col]) {
+                                labelName = w.aliases[col];
+                            } else if (w.aliases && Array.isArray(w.aliases) && w.aliases[idx]) {
+                                labelName = w.aliases[idx]; // fallback para projeto antigo
+                            } else if (valColsArray.length === 1 && w.title) {
+                                labelName = w.title;
+                            }
+
+                            return {
+                                label: labelName,
+                                data: chartData,
+                                backgroundColor: bgColors,
+                                borderColor: isLine ? baseColors[idx % baseColors.length] : 'transparent',
+                                borderWidth: 2, 
+                                tension: 0.4,
+                                fill: isSingleLine,
+                                pointRadius: isLine ? 3 : 0,
+                                pointBackgroundColor: '#1f5568',
+                                pointBorderColor: baseColors[idx % baseColors.length],
+                                borderRadius: actualType === 'bar' ? 5 : 0
+                            }
+                        });
+
+                        new Chart(document.getElementById(cid), {
+                            type: actualType, 
+                            data: { labels: displayLabels, datasets: cDatasets },
+                            options: chartOptions
+                        });
+
+                        document.getElementById(cid).recalculateData = function(features) {
+                            let vCols = valColsArray;
+                            let lCol = w.labelCol;
+                            let rMap = {};
+                            
+                            features.forEach(f => {
+                                let rLbl = f.properties[lCol];
+                                if(rLbl === null || rLbl === undefined || rLbl === "") return;
+                                let lbl = String(rLbl);
+                                if(!rMap[lbl]) { rMap[lbl] = {}; vCols.forEach(col => rMap[lbl][col] = 0); }
+                                vCols.forEach(col => {
+                                    let val = Number(f.properties[col]);
+                                    if(!isNaN(val)) rMap[lbl][col] += val;
+                                });
+                            });
+                            
+                            let nKeys = Object.keys(rMap).sort((a,b) => {
+                                let sumA = vCols.reduce((acc, col) => acc + rMap[a][col], 0);
+                                let sumB = vCols.reduce((acc, col) => acc + rMap[b][col], 0);
+                                if (w.order === 'asc') return sumA - sumB;
+                                if (w.order === 'az') return a.localeCompare(b);
+                                if (w.order === 'za') return b.localeCompare(a);
+                                return sumB - sumA;
+                            }).slice(0, w.limit || 15);
+
+                            let dLabels = nKeys.map((key, i) => {
+                                if (w.xAliases && !Array.isArray(w.xAliases) && w.xAliases[key]) return w.xAliases[key];
+                                if (w.xAliases && Array.isArray(w.xAliases) && w.xAliases[i]) return w.xAliases[i];
+                                return key;
+                            });
+                            
+                            const chart = Chart.getChart(cid);
+                            if(chart) {
+                                chart.data.labels = dLabels;
+                                chart.data.datasets.forEach((dataset, idx) => {
+                                    dataset.data = nKeys.map(k => rMap[k][vCols[idx]]);
+                                    let colName = vCols[idx];
+                                    if (w.aliases && !Array.isArray(w.aliases) && w.aliases[colName]) {
+                                        dataset.label = w.aliases[colName];
+                                    } else if (w.aliases && Array.isArray(w.aliases) && w.aliases[idx]) {
+                                        dataset.label = w.aliases[idx];
+                                    }
+                                });
+                                chart.update();
+                            }
+                        };
+                    }, 50);
+                }
+               else if (w.type === 'boxplot') {
+                    const cid = 'c_' + Math.random().toString(36).substr(2,9);
+                    html += `<canvas id="${cid}"></canvas></div>`;
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    let dMap = {};
+                    data.geoJsonData.features.forEach(f => {
+                        let rLbl = f.properties[w.labelCol];
+                        if(rLbl === null || rLbl === undefined || rLbl === "") return;
+                        let lbl = String(rLbl);
+                        dMap[lbl] = {
+                            min: Number(f.properties[w.boxMin]),
+                            q1: Number(f.properties[w.boxQ1]),
+                            median: Number(f.properties[w.boxMedian]),
+                            q3: Number(f.properties[w.boxQ3]),
+                            max: Number(f.properties[w.boxMax])
+                        };
+                    });
+
+                    let sKeys = Object.keys(dMap).slice(0, w.limit || 15);
+                    let cData = sKeys.map(k => dMap[k]);
+
+                    setTimeout(() => {
+                        if (typeof ChartBoxPlot !== 'undefined') {
+                            const bpPlugin = ChartBoxPlot.default || ChartBoxPlot;
+                            Object.values(bpPlugin).forEach(component => {
+                                if (component && component.id) Chart.register(component);
+                            });
+                        }
+                        
+                        const baseColors = generateSmartPalette(appData.customColors.chart);
+                        const boxColors = cData.map((_, i) => baseColors[i % baseColors.length]);
+
+                        new Chart(document.getElementById(cid), {
+                            type: 'boxplot', 
+                            data: { 
+                                labels: sKeys, 
+                                datasets: [{
+                                    label: w.title || '',
+                                    data: cData,
+                                    backgroundColor: 'rgba(255, 255, 255, 0.4)', 
+                                    lowerBackgroundColor: boxColors, 
+                                    borderColor: boxColors,         
+                                    borderWidth: 2,
+                                    medianColor: appData.customColors.btn, 
+                                    padding: 15,
+                                    itemRadius: 0 
+                                }] 
+                            },
+                            options: { 
+                                responsive: true, 
+                                maintainAspectRatio: false,
+                                plugins: { 
+                                    legend: { 
+                                        display: w.legendPos !== 'none',
+                                        position: w.legendPos === 'none' ? 'top' : w.legendPos,
+                                        labels: { 
+                                        color: appData.customColors.text,
+                                        font: { size: w.fontSize || 10 },
+                                        usePointStyle: true,      // ← Ativa bolinha
+                                        pointStyle: 'circle'      // ← Bolinha no lugar do quadrado
+                                        }
+                                    }
+                                },
+                                scales: {
+                                    x: { ticks: { display: !w.omitLabels, color: appData.customColors.text, font: { size: w.fontSize || 10 } } },
+                                    y: { ticks: { display: !w.omitLabels, color: appData.customColors.text, font: { size: w.fontSize || 10 } } }
+                                } 
+                            }
+                        });
+
+                        document.getElementById(cid).recalculateData = function(features) {
+                            let rMap = {};
+                            let lCol = w.labelCol;
+                            features.forEach(f => {
+                                let rLbl = f.properties[lCol];
+                                if(rLbl === null || rLbl === undefined || rLbl === "") return;
+                                let lbl = String(rLbl);
+                                rMap[lbl] = {
+                                    min: Number(f.properties[w.boxMin]),
+                                    q1: Number(f.properties[w.boxQ1]),
+                                    median: Number(f.properties[w.boxMedian]),
+                                    q3: Number(f.properties[w.boxQ3]),
+                                    max: Number(f.properties[w.boxMax])
+                                };
+                            });
+                            
+                            let nKeys = Object.keys(rMap).sort((a,b) => {
+                                let sumA = vCols.reduce((acc, col) => acc + rMap[a][col], 0);
+                                let sumB = vCols.reduce((acc, col) => acc + rMap[b][col], 0);
+                                if (w.order === 'asc') return sumA - sumB;
+                                if (w.order === 'az') return a.localeCompare(b);
+                                if (w.order === 'za') return b.localeCompare(a);
+                                return sumB - sumA;
+                            }).slice(0, w.limit || 15);
+
+                            let displayLabels = nKeys.map((key, i) => {
+                                return (w.xAliases && w.xAliases[i] && w.xAliases[i] !== "") ? w.xAliases[i] : key;
+                            });
+
+                            let nData = nKeys.map(k => rMap[k]);
+                            
+                            const chart = Chart.getChart(cid);
+                            if(chart) {
+                                chart.data.labels = displayLabels;
+                                chart.data.datasets[0].data = nData;
+                                
+                                const baseC = generateSmartPalette(appData.customColors.chart);
+                                const boxC = nData.map((_, i) => baseC[i % baseC.length]);
+                                chart.data.datasets[0].borderColor = boxC;
+                                chart.data.datasets[0].lowerBackgroundColor = boxC;
+                                
+                                chart.update();
+                            }
+                        };
+                    }, 50);
+                }
+
+                else if (w.type === 'stats') {
+                    const statsId = 'stats_' + Math.random().toString(36).substr(2,9);
+                    html += `<div id="${statsId}" class="webgis-stats-widget" style="display:flex; flex-direction:${w.layout}; flex-wrap:wrap; gap:8px; width:100%; height:100%; overflow:auto; padding:5px; align-items:center; justify-content:${w.layout === 'row' ? 'flex-start' : 'center'};"></div></div>`;
+                
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+
+                    setTimeout(() => {
+                        const container = document.getElementById(statsId);
+                        if(container) {
+                            container.recalculateData = function(features) {
+                                let vals = [];
+                                let isPoint = false, isLine = false, isPoly = false;
+                                let totalArea = 0, totalLength = 0;
+                                let ptCoords = {lat: 0, lng: 0, count: 0};
+
+                                features.forEach(f => {
+                                    let v = Number(f.properties[w.col]);
+                                    if(!isNaN(v)) vals.push(v);
+                                    if (f.geometry) {
+                                        let type = f.geometry.type;
+                                        if (type === 'Point' || type === 'MultiPoint') {
+                                            isPoint = true;
+                                            let coords = type === 'Point' ? f.geometry.coordinates : f.geometry.coordinates[0];
+                                            ptCoords.lng += coords[0];
+                                            ptCoords.lat += coords[1];
+                                            ptCoords.count++;
+                                        } else if (type === 'LineString' || type === 'MultiLineString') {
+                                            isLine = true;
+                                            let lines = type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+                                            lines.forEach(line => {
+                                                for(let i=0; i<line.length-1; i++) {
+                                                    let p1 = line[i], p2 = line[i+1];
+                                                    let R = 6371;
+                                                    let dLat = (p2[1]-p1[1]) * Math.PI/180;
+                                                    let dLon = (p2[0]-p1[0]) * Math.PI/180;
+                                                    let a = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(p1[1]*Math.PI/180)*Math.cos(p2[1]*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+                                                    let c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+                                                    totalLength += R * c;
+                                                }
+                                            });
+                                        } else if (type === 'Polygon' || type === 'MultiPolygon') {
+                                            isPoly = true;
+                                            let polys = type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+                                            polys.forEach(poly => {
+                                                let ring = poly[0];
+                                                let area = 0;
+                                                if(ring.length > 2) {
+                                                    for (let i = 0; i < ring.length - 1; i++) {
+                                                        let p1 = ring[i], p2 = ring[i + 1];
+                                                        area += (p2[0] * Math.PI / 180 - p1[0] * Math.PI / 180) * (2 + Math.sin(p1[1] * Math.PI / 180) + Math.sin(p2[1] * Math.PI / 180));
+                                                    }
+                                                    area = area * 6378137.0 * 6378137.0 / 2.0;
+                                                }
+                                                totalArea += Math.abs(area);
+                                            });
+                                        }
+                                    }
+                                });
+
+                                let sum = vals.reduce((a,b)=>a+b, 0);
+                                let count = vals.length;
+                                let avg = count > 0 ? sum/count : 0;
+                                let min = count > 0 ? Math.min(...vals) : 0;
+                                let max = count > 0 ? Math.max(...vals) : 0;
+                                let mode = 0;
+                                if(count > 0) {
+                                    let freq = {}; let maxF = 0;
+                                    vals.forEach(v => { freq[v] = (freq[v]||0)+1; if(freq[v]>maxF){ maxF=freq[v]; mode=v; } });
+                                }
+                                let variance = 0;
+                                if(count > 0) variance = vals.reduce((a,b)=>a+Math.pow(b-avg,2),0)/count;
+                                
+                                const fmt = (n) => {
+                                    if (isNaN(n)) return n;
+                                    const absN = Math.abs(n);
+                                    if (absN >= 1000000000000) return (n / 1000000000000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'T';
+                                    if (absN >= 1000000000) return (n / 1000000000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'B';
+                                    if (absN >= 1000000) return (n / 1000000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'M';
+                                    if (absN >= 1000) return (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k';
+                                    return n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+                                };
+
+                                const iconMap = {
+                                    'sum': 'ph-math-operations', 'count': 'ph-hash', 'avg': 'ph-chart-line',
+                                    'mode': 'ph-chart-bar', 'min': 'ph-trend-down', 'max': 'ph-trend-up',
+                                    'var': 'ph-activity', 'area': 'ph-bounding-box', 'length': 'ph-ruler', 'coord': 'ph-map-pin'
+                                };
+                                
+                                const tColor = w.textColor || '#ffffff';
+                                let resultHtml = ''; 
+
+                                w.metrics.forEach((m, idx) => {
+                                    let defaultLabel = '', val = '';
+                                    if(m === 'sum') { defaultLabel = 'SOMA'; val = fmt(sum); }
+                                    if(m === 'count') { defaultLabel = 'CONTAGEM'; val = fmt(count); }
+                                    if(m === 'avg') { defaultLabel = 'MÉDIA'; val = fmt(avg); }
+                                    if(m === 'mode') { defaultLabel = 'MODA'; val = fmt(mode); }
+                                    if(m === 'min') { defaultLabel = 'MÍNIMO'; val = fmt(min); }
+                                    if(m === 'max') { defaultLabel = 'MÁXIMO'; val = fmt(max); }
+                                    if(m === 'var') { defaultLabel = 'VARIÂNCIA'; val = fmt(variance); }
+                                    if(m === 'area' && isPoly) { defaultLabel = 'ÁREA TOTAL'; val = fmt(totalArea / 1000000) + ' km²'; }
+                                    if(m === 'length' && isLine) { defaultLabel = 'COMPRIMENTO'; val = fmt(totalLength) + ' km'; }
+                                    if(m === 'coord' && isPoint && ptCoords.count > 0) {
+                                        defaultLabel = 'COORDENADA';
+                                        val = (ptCoords.lat/ptCoords.count).toFixed(4) + ', ' + (ptCoords.lng/ptCoords.count).toFixed(4);
+                                    }
+
+                                    let finalLabel = (w.aliases && w.aliases[idx] && w.aliases[idx] !== "") ? w.aliases[idx] : defaultLabel;
+
+                                    if(val !== '') {
+                                        let specificIcon = (w.customIcons && w.customIcons[m]) ? w.customIcons[m] : w.customIcon;
+                                        let iconHtml = specificIcon 
+                                            ? `<img src="${specificIcon}" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">` 
+                                            : `<i class="ph ${iconMap[m]}" style="color:${tColor}; font-size:24px;"></i>`;
+
+                                        resultHtml += `<div style="background:${w.bgColor || '#ffffff'}; border-radius:8px; padding:15px; display:flex; flex-direction:row; align-items:center; gap:15px; flex: 1; min-width: 220px; height: 90px; box-sizing: border-box; box-shadow:0 2px 8px rgba(0,0,0,0.08); border: 1px solid rgba(0,0,0,0.05); overflow: hidden;">` +
+                                            `<div style="width:48px; height:48px; border-radius:50%; background-color: rgba(0,0,0,0.04); display:flex; align-items:center; justify-content:center; flex-shrink: 0;">` +
+                                            iconHtml +
+                                            `</div>` +
+                                            `<div style="display:flex; flex-direction:column; align-items:flex-start; justify-content:center; overflow:hidden; width: 100%;">` +
+                                            `<span style="color:#64748b; font-size:11px; font-weight:600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; display: block; margin-bottom: 2px;">${finalLabel}</span>` +
+                                            `<span style="color:${tColor}; font-size:${w.fontSize}px; font-weight:800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;">${val}</span>` +
+                                            `</div></div>`;
+                                    }
+
+                                });
+
+                                if(resultHtml === '') resultHtml = '<span style="font-size:12px; color:#666;">Sem dados.</span>';
+                                container.innerHTML = resultHtml;
+                                
+                            };
+                            
+                            container.recalculateData(data.geoJsonData.features);
+                        }
+                    }, 100);
+                }
+               
+
+                else if (w.type === 'layer-menu') {
+                    const menuId = 'menu_' + Math.random().toString(36).substr(2,9);
+                    html += `<div id="${menuId}" style="display:flex; flex-direction:${w.layout}; gap:8px; width:100%; height:100%; overflow:auto; padding:5px; align-items:stretch; justify-content:flex-start; pointer-events:auto;">`;
+                    
+                    w.items.forEach(item => {
+                        const isLink = item.itemType === 'link';
+                        const clickAction = isLink && item.url ? `window.open('${item.url}', '_blank')` : `goToLayerById('${item.id}')`;
+                        
+                        html += `
+                        <button onclick="${clickAction}" style="background:${item.bg}; color:${item.color}; border:none; padding:clamp(8px, 3%, 16px); border-radius:6px; font-weight:800; font-size:clamp(11px, 1vw, 18px); cursor:pointer; display:flex; align-items:center !important; justify-content:initial !important; gap:8px; flex:1 1 0; min-width:0; min-height:0; box-shadow: 0 2px 4px rgba(0,0,0,0.15); transition: filter 0.2s, transform 0.2s; width: ${w.layout === 'column' ? '100%' : 'auto'};" onmouseover="this.style.filter='brightness(1.05)'; this.style.transform='scale(1.01)'" onmouseout="this.style.filter='none'; this.style.transform='scale(1)'">
+                            ${item.customIcon ? `<img src="${item.customIcon}" alt="" style="width:1.45em; height:1.45em; object-fit:cover; border-radius:4px; flex-shrink:0;">` : `<i class="ph ${item.icon}" style="font-size:1.45em;"></i>`} ${item.name}
+                        </button>`;
+
+
+                    });
+                    
+                    html += `</div></div>`;
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+                } 
+
+                else if (w.type === 'filter') {
+                    let displayName = w.alias || w.col;
+                    let uniqueVals = [...new Set(data.geoJsonData.features.map(f => f.properties[w.col]).filter(v => v !== null && v !== undefined))].sort();
+
+                    let selectStyle = `appearance:none; -webkit-appearance:none; width:100%; padding:6px 30px 6px 12px; border-radius:6px; border:1px solid #cbd5e1; color:${w.textColor}; background-color:${w.bgColor}; background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${encodeURIComponent(w.textColor)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'); background-repeat:no-repeat; background-position:right 8px center; background-size:16px; cursor:pointer; font-weight:600; font-size:12px; outline:none; box-shadow: 0 1px 3px rgba(0,0,0,0.05);`;
+                   
+                    html += `<div style="width:100%; height:100%; padding:8px; display:flex; flex-direction:column; justify-content:center; background:transparent; pointer-events:auto; overflow:hidden;">`;
+
+
+                    if (w.filterStyle === 'dropdown') {
+                        html += `<select class="webgis-filter-input" data-col="${w.col}" data-type="dropdown" style="${selectStyle} transition: transform 0.2s, filter 0.2s, border-color 0.2s;" onmouseover="this.style.transform='scale(1.02)'; this.style.filter='brightness(1.03)'; this.style.borderColor='${w.textColor}'" onmouseout="this.style.transform='scale(1)'; this.style.filter='none'; this.style.borderColor='#cbd5e1'"><option value="">Todos (${displayName})</option>`;
+                        uniqueVals.forEach(v => { html += `<option value="${v}">${v}</option>`; });
+                        html += `</select>`;
+                    } else if (w.filterStyle === 'button') {
+                        html += `<div class="webgis-filter-input" data-col="${w.col}" data-type="button" data-text-color="${w.textColor}" data-bg-color="${w.bgColor}" style="display:flex; flex-wrap:wrap; gap:6px; overflow-y:auto; padding:2px; height:100%;">`;
+                        html += `<button data-val="" style="flex:1; min-width:40px; padding:6px; border-radius:4px; border:1px solid ${w.textColor}; color:${w.bgColor}; background:${w.textColor}; font-weight:bold; cursor:pointer; outline:none; font-size:11px; transition: transform 0.2s, filter 0.2s;" onmouseover="this.style.filter='brightness(1.05)'; this.style.transform='scale(1.01)'" onmouseout="this.style.filter='none'; this.style.transform='scale(1)'">Todos</button>`;
+                        uniqueVals.forEach(v => {
+                            html += `<button data-val="${v}" style="flex:1; min-width:80px; padding:6px; border-radius:4px; border:1px solid ${w.textColor}; color:${w.textColor}; background:${w.bgColor}; font-weight:bold; cursor:pointer; outline:none; font-size:11px; transition: transform 0.2s, filter 0.2s;" onmouseover="this.style.filter='brightness(1.05)'; this.style.transform='scale(1.01)'" onmouseout="this.style.filter='none'; this.style.transform='scale(1)'">${v}</button>`;
+                        });
+                        html += `</div>`;
+                    } else {
+                        html += `<style>.custom-placeholder-${w.id}::placeholder { color: ${w.textColor}; opacity: 0.65; }</style>`;
+                        html += `<input type="text" class="webgis-filter-input custom-placeholder-${w.id}" data-col="${w.col}" data-type="text" placeholder="Buscar em ${displayName}..." style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid #cbd5e1; color:${w.textColor}; background:${w.bgColor}; font-weight:600; font-size:12px; outline:none; box-shadow: 0 1px 3px rgba(0,0,0,0.05); transition: transform 0.2s, filter 0.2s, border-color 0.2s;" onmouseover="this.style.transform='scale(1.02)'; this.style.filter='brightness(1.03)'; this.style.borderColor='${w.textColor}'" onmouseout="this.style.transform='scale(1)'; this.style.filter='none'; this.style.borderColor='#cbd5e1'" onfocus="this.style.borderColor='${w.textColor}'" onblur="this.style.borderColor='#cbd5e1'">`;
+                    }
+
+                    
+                    html += `</div>`;
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+                }
+
+                else if (w.type === 'shape') {
+
+                    if (w.shapeType === 'circle') {
+                        card.style.setProperty('border-radius', '50%', 'important');
+                    } else if (w.shapeType === 'rect') {
+                        card.style.setProperty('border-radius', `${w.shapeRadius || 0}px`, 'important');
+                    } else if (w.shapeType === 'triangle') {
+                        card.style.setProperty('border-radius', '0', 'important');
+                        card.style.setProperty('clip-path', 'polygon(50% 0%, 0% 100%, 100% 100%)', 'important');
+                        
+                        if ((w.shapeThickness || 0) > 0) {
+                            html += `<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute; top:0; left:0; pointer-events:none;"><polygon points="50,0 0,100 100,100" fill="none" stroke="${w.shapeBorderColor || '#000'}" stroke-width="${(w.shapeThickness || 0) * 2}" stroke-dasharray="${w.shapeDashed ? '5,5' : 'none'}" vector-effect="non-scaling-stroke"/></svg>`;
+                        }
+                    }
+
+                    html += `</div>`; // Fecha a div base webgis-widget-content nativa
+
+                    // Limpa rastros visuais do Título para publicação
+                    html = html.replace(/<div class="webgis-widget-header">.*?<\/div>/, '');
+
+                    card.innerHTML = html;
+                    stage.appendChild(card);
+                }
+                
+
+            });
+
+            setTimeout(setupFilters, 200);
+
+        }
+
+        function setupFilters() {
+            const filters = document.querySelectorAll('.webgis-filter-input');
+            if (filters.length === 0) return;
+
+            const styleConf = appData.layers[currentIndex].styleConfig;
+            const bOpac = (styleConf.transparency !== undefined ? (100 - styleConf.transparency) / 100 : 1.0) * (styleConf.borderOpacity !== undefined ? styleConf.borderOpacity / 100 : 1.0);
+            const fOpac = (styleConf.transparency !== undefined ? (100 - styleConf.transparency) / 100 : 1.0) * (styleConf.fillOpacity !== undefined ? styleConf.fillOpacity / 100 : 1.0);
+            const weight = styleConf.borderWeight !== undefined ? styleConf.borderWeight : 1;
+
+            filters.forEach(wrapper => {
+                const col = wrapper.getAttribute('data-col');
+                const type = wrapper.getAttribute('data-type');
+                
+                const applyFilter = (valToSearch) => {
+                    const val = valToSearch.trim().toLowerCase();
+                    globalSelectedLayerIds.clear();
+                    let activeFeatures = [];
+                    
+                    const data = appData.layers[currentIndex];
+                    const isHeatmap = data.styleConfig.type === 'heatmap';
+                    const isCluster = data.styleConfig.type === 'cluster';
+
+                    data.geoJsonData.features.forEach(f => {
+                        let fVal = f.properties[col];
+                        let fValStr = fVal !== null && fVal !== undefined ? String(fVal).toLowerCase() : '';
+                        if (val === '' || fValStr.includes(val)) {
+                            activeFeatures.push(f);
+                        }
+                    });
+
+                    if (isHeatmap) {
+                        const points = [];
+                        activeFeatures.forEach(f => {
+                            if (f.geometry && f.geometry.type === 'Point') {
+                                points.push([f.geometry.coordinates[1], f.geometry.coordinates[0], 1.0]);
+                            }
+                        });
+                        if (currentLayerGroup.setLatLngs) currentLayerGroup.setLatLngs(points);
+                        if (val !== '') globalSelectedLayerIds.add(-999999);
+                    } else if (isCluster) {
+                        if (currentLayerGroup.clearLayers) currentLayerGroup.clearLayers();
+                        const subLayer = L.geoJSON(activeFeatures, {
+                            pointToLayer: (feature, latlng) => L.circleMarker(latlng, { radius: data.styleConfig.pointRadius || 3 })
+                        });
+                        if (currentLayerGroup.addLayer) currentLayerGroup.addLayer(subLayer);
+                        if (val !== '') globalSelectedLayerIds.add(-999999);
+                    } else {
+                        if (currentLayerGroup.eachLayer) {
+                            currentLayerGroup.eachLayer(l => {
+                                let fVal = l.feature.properties[col];
+                                let fValStr = fVal !== null && fVal !== undefined ? String(fVal).toLowerCase() : '';
+                                
+                                if (val === '' || fValStr.includes(val)) {
+                                    globalSelectedLayerIds.add(l._leaflet_id);
+                                    if(l.setStyle) l.setStyle({ opacity: bOpac, fillOpacity: fOpac, weight: weight });
+                                    if(l.setOpacity) l.setOpacity(bOpac);
+                                } else {
+                                    if(l.setStyle) l.setStyle({ opacity: 0, fillOpacity: 0, weight: 0 });
+                                    if(l.setOpacity) l.setOpacity(0);
+                                }
+                            });
+                        }
+                        if(globalSelectedLayerIds.size === 0) globalSelectedLayerIds.add(-999999);
+                    }
+                    
+                    updateAllDashboards(activeFeatures);
+                };
+
+                if (type === 'dropdown') {
+                    wrapper.addEventListener('change', (e) => applyFilter(e.target.value));
+                } else if (type === 'button') {
+                    const tColor = wrapper.getAttribute('data-text-color');
+                    const bColor = wrapper.getAttribute('data-bg-color');
+                    const btns = wrapper.querySelectorAll('button');
+                    
+                    btns.forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            btns.forEach(b => { b.style.background = bColor; b.style.color = tColor; });
+                            btn.style.background = tColor;
+                            btn.style.color = bColor;
+                            applyFilter(btn.getAttribute('data-val'));
+                        });
+                    });
+                } else {
+                    wrapper.addEventListener('input', (e) => applyFilter(e.target.value));
+                }
+            });
+        }
+
+
+        window.onload = init;
+
+        // Controle inteligente da barra de rolagem (2s)
+        const handleScrollActivity = (e) => {
+            let el = e.type === 'scroll' ? e.target : e.target.closest('.webgis-widget-content, .webgis-table-container, .webgis-filter-input, .webgis-carousel-text, .webgis-stats-widget');
+            if (el && el.classList) {
+                el.classList.add('show-scrollbar');
+                clearTimeout(el.scrollHideTimeout);
+                el.scrollHideTimeout = setTimeout(() => el.classList.remove('show-scrollbar'), 2000);
+            }
+        };
+        document.addEventListener('scroll', handleScrollActivity, true);
+        document.addEventListener('mousemove', handleScrollActivity, true);
+
+
+
+    </script>
+</body>
+</html>
